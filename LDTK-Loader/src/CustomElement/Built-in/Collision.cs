@@ -134,7 +134,7 @@ public class LDTKCollisionLoaderElement(LDTKCollisionConfig config) : LDTKCustom
     }
 
     ITileCollider? ParseCollider(string data, int tileSize, TagContainer tags) {
-        if (data == string.Empty) { return null; }
+        if (data.Length == 0) { return null; }
         string[] entries = data.Split(' ');
 
         float[] elements = new float[entries.Length - 1];
@@ -205,13 +205,12 @@ internal readonly struct TileColliderCircle(float[] data, TagContainer tags) : I
         ? circle
         : new Circle(LDTKCollisionLoaderElement.InvertPoint(circle.Position, tileSize, flip), circle.Radius)
     ) { Tags = tags };
-
-
 }
 
 internal readonly struct TileColliderPoly : ITileCollider {
     readonly Vector2[] points;
     readonly TagContainer tags;
+    readonly bool isConvex;
 
     public TileColliderPoly(float[] data, TagContainer tags) {
         this.tags = tags;
@@ -221,10 +220,41 @@ internal readonly struct TileColliderPoly : ITileCollider {
             int idx = i * 2;
             points[i] = new(data[idx], data[idx + 1]);
         }
+
+        isConvex = CheckConvex();
     }
 
-    public readonly Collider Get(int tileSize, TwoAxisFlip flip) => new PolygonCollider(new(flip.Neither
+    public readonly Collider Get(int tileSize, TwoAxisFlip flip) => isConvex
+        ? new ConvexPolygonCollider(new ConvexPolygon(GetFlippedPoints(tileSize, flip))) { Tags = tags }
+        : new PolygonCollider(new(GetFlippedPoints(tileSize, flip))) { Tags = tags };
+
+    Vector2[] GetFlippedPoints(int tileSize, TwoAxisFlip flip) => flip.Neither
         ? points
-        : [.. points.Select(e => LDTKCollisionLoaderElement.InvertPoint(e, tileSize, flip))]
-    )) { Tags = tags };
+        : [.. points.Select(e => LDTKCollisionLoaderElement.InvertPoint(e, tileSize, flip))];
+
+    bool CheckConvex() {
+        if (points.Length < 4) { return true; }
+
+        float cross_previous = 0;
+
+        for (int i = 0; i < points.Length; ++i) {
+            int i2 = (i + 1) % points.Length;
+            int i3 = (i + 2) % points.Length;
+
+            float cross_current = Cross(points[i], points[i2], points[i3]);
+            if (cross_current != 0) {
+                if (cross_current * cross_previous < 0) { return false; }
+                cross_previous = cross_current;
+            }
+        }
+        return true;
+    }
+
+    float Cross(Vector2 a, Vector2 b, Vector2 c) {
+        float x1 = b.X - a.X;
+        float y1 = b.Y - a.Y;
+        float x2 = c.X - a.X;
+        float y2 = c.Y - a.Y;
+        return (x1 * y2) - (y1 * x2);
+    }
 }
